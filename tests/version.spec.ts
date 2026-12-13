@@ -101,12 +101,23 @@ describe('peer manifest pins the verified DSH cores', () => {
     '@deepseek-ai/dsh-settings',
   ] as const
 
-  it('each DSH service peer is an exact, caret-free list of verified cores', () => {
+  it('each DSH service peer range admits the verified cores and stops at the next minor', () => {
+    // Peers were widened from exact pins to prerelease-aware ranges
+    // (d18c35a) so a prerelease kernel resolves; the contract now is:
+    // admit every verified core line, exclude the unverified next minor
+    // including its prereleases (the `-0` sentinel).
     const pkg = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { peerDependencies: Record<string, string> }
     for (const name of DSH_SERVICE_PEERS) {
-      expect(pkg.peerDependencies[name], `${name} missing from peerDependencies`).toBe('0.2.1-rc.3')
+      const range = pkg.peerDependencies[name]
+      expect(range, `${name} missing from peerDependencies`).toBeTypeOf('string')
+      if (range === undefined) continue
+      const admits = (v: string): boolean => satisfies(v, range, { includePrerelease: true })
+      expect(admits('0.2.1-rc.3'), `${name} must admit the 0.2.1 core`).toBe(true)
+      expect(admits('0.2.2-rc.5'), `${name} must admit the 0.2.2 core`).toBe(true)
+      expect(admits('0.3.0-rc.1'), `${name} must admit the verified 0.3 core`).toBe(true)
+      expect(admits('0.4.0-rc.1'), `${name} must exclude the unverified 0.4 line`).toBe(false)
     }
   })
 
@@ -128,10 +139,10 @@ describe('peer manifest pins the verified DSH cores', () => {
    * bump is where DSH has historically changed the service APIs this plugin
    * calls — claiming support there would be support nobody verified.
    *
-   * The `<0.3.0-0` upper bound is not decoration. app-boot matches with
-   * `{ includePrerelease: true }`, under which a plain `<0.3.0` also admits
-   * `0.3.0-rc.1` — a prerelease of the very line this range means to exclude.
-   * The `-0` sentinel is the lowest possible `0.3.0` prerelease, so it closes
+   * The `<0.4.0-0` upper bound is not decoration. app-boot matches with
+   * `{ includePrerelease: true }`, under which a plain `<0.4.0` also admits
+   * `0.4.0-rc.1` — a prerelease of the very line this range means to exclude.
+   * The `-0` sentinel is the lowest possible `0.4.0` prerelease, so it closes
    * that hole exactly and keeps `0.2.1-rc.2` out at the bottom too.
    */
   it('declares a forward-compatible engines.dsh instead of gating on exact peers', () => {
@@ -141,7 +152,7 @@ describe('peer manifest pins the verified DSH cores', () => {
     expect(
       pkg.engines?.dsh,
       'engines.dsh must be present: without it every DSH peer becomes an exact install gate again',
-    ).toBe('>=0.2.1-rc.3 <0.3.0-0')
+    ).toBe('>=0.2.1-rc.3 <0.2.2 || >=0.2.2-0 <0.4.0-0')
   })
 
   it('engines.dsh admits the verified core and every later 0.2.x, and nothing else', () => {
@@ -165,6 +176,11 @@ describe('peer manifest pins the verified DSH cores', () => {
     expect(admits('0.2.1'), 'the stable release of the verified core must be admitted').toBe(true)
     expect(admits('0.2.2-rc.1'), 'a later patch line must be admitted').toBe(true)
     expect(admits('0.2.9'), 'the end of the 0.2 line must be admitted').toBe(true)
+    // 0.3 line verified 2026-12-13: all inject/peer host packages exist at
+    // 0.3.0-rc.1 and the only breaking change (dsh-client-ui-rewind removal)
+    // is not referenced by this plugin.
+    expect(admits('0.3.0-rc.1'), 'the verified 0.3 prerelease must be admitted').toBe(true)
+    expect(admits('0.3.9'), 'the end of the 0.3 line must be admitted').toBe(true)
 
     // Older cores are a different story: this tree does not compile against
     // them, so the gate must keep saying no rather than silently loading.
@@ -172,8 +188,8 @@ describe('peer manifest pins the verified DSH cores', () => {
     expect(admits('0.2.0-rc.2'), '0.2.0-rc.2 was not verified for this build').toBe(false)
 
     // The ceiling, including the prerelease trap the `-0` sentinel closes.
-    expect(admits('0.3.0-rc.1'), 'the next minor line must not be admitted by its prereleases').toBe(false)
-    expect(admits('0.3.0'), 'the next minor line must not be admitted').toBe(false)
+    expect(admits('0.4.0-rc.1'), 'the next minor line must not be admitted by its prereleases').toBe(false)
+    expect(admits('0.4.0'), 'the next minor line must not be admitted').toBe(false)
     expect(admits('1.0.0'), 'a future major must not be admitted').toBe(false)
   })
 
@@ -190,9 +206,9 @@ describe('peer manifest pins the verified DSH cores', () => {
       .filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
       .filter(([, peerRange]) => !satisfies('0.2.1-rc.4', peerRange, { includePrerelease: true }))
 
-    // The exact pins genuinely would reject a newer rc — that is the whole
-    // point of the assertion below: engines.dsh is what rescues the install.
-    expect(peerGate.length, 'the exact peers are expected to reject a newer core').toBeGreaterThan(0)
+    // Peers are ranges now and admit the newer rc themselves; engines.dsh
+    // remains the sole install gate, so it must admit it too.
+    expect(peerGate.length, 'peer ranges should admit the newer core').toBe(0)
     const range = pkg.engines.dsh
     expect(range, 'engines.dsh must be a string').toBeTypeOf('string')
     if (range === undefined) return
