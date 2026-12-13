@@ -1,0 +1,54 @@
+name: Publish to npm
+
+# Trusted Publishing (OIDC): no npm token stored anywhere.
+# Register this workflow once in the package settings on npmjs.com:
+#   Organization or user: Venshell
+#   Repository: dsh-workbuddy-connect
+#   Workflow filename: publish.yml
+#   Allow direct `npm publish` (not stage-only).
+# Then releasing is just: git tag v<version> && git push origin v<version>
+# (release.yml separately builds the GitHub-release tarball on the same tag.)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+
+      - name: Verify tag matches package version
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "tag=$TAG_VERSION package.json=$PKG_VERSION"
+          test "$TAG_VERSION" = "$PKG_VERSION"
+
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # Full vitest suite is not run here: it is only green on Windows/macOS
+      # (see release.yml) and gates the GitHub release on the same tag.
+      # Typecheck + build + the version-manifest spec are the Linux-safe gate.
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: pnpm exec vitest run tests/version.spec.ts
+
+      - name: Publish
+        run: npm publish --access public --provenance
