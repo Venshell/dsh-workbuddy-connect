@@ -66,11 +66,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
-          git add package.json
+          git add package.json tests/version.spec.ts
           git commit -m "fix: 放宽 dsh 门禁上界，兼容 ${{ steps.check.outputs.latest }}（compat-watch 自动）"
           git push -u origin "$BRANCH"
           gh pr create --title "fix: 兼容 dsh ${{ steps.check.outputs.latest }}" \
-            --body "compat-watch 自动检测：@deepseek-ai/dsh-llm 已发布 ${{ steps.check.outputs.latest }}，超出当前门禁上界。本 PR 放宽 engines.dsh 与全部 dsh peer 上界，已核对 client inject 宿主包均存在并通过 typecheck 与版本清单测试。注意 tests/version.spec.ts 的版本断言需同步更新后合并，再 bump 版本打 tag 发版。"
+            --body "compat-watch 自动检测：@deepseek-ai/dsh-llm 已发布 ${{ steps.check.outputs.latest }}，超出当前门禁上界。本 PR 放宽 engines.dsh 与全部 dsh peer 上界，已核对 client inject 宿主包均存在并通过 typecheck 与版本清单测试。tests/version.spec.ts 的天花板断言已由脚本同步前移；合并前请确认新 minor 无破坏性变更，合并后再 bump 版本打 tag 发版。"
 
       - name: 验证失败则开 issue 报警
         if: steps.check.outputs.needs_bump == 'true' && steps.verify.outcome == 'failure'

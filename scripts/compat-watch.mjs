@@ -10,7 +10,7 @@
  * 用法：node scripts/compat-watch.mjs [--apply]
  *   不带 --apply 只报告；带 --apply 才改写 package.json 的 peer 上界。
  */
-import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -84,10 +84,35 @@ out('needs_bump', 'true')
 out('new_range', newRange)
 
 if (process.argv.includes('--apply')) {
-  // 文本级替换全部旧上界，保留 package.json 原有格式。
+  // 文本级替换旧天花板上界，保留 package.json 原有格式。只认与门禁
+  // 天花板完全一致的 `<旧天花板-0`：无差别匹配 `<x.y.0-0` 会误伤
+  // cordis `<5.0.0-0`、schemastery `<4.0.0-0` 等无关 peer（2026-12-24
+  // 0.4.0-alpha.1 一轮改了 9 处，其中 2 处是误伤）。
   const text = readFileSync(pkgPath, 'utf8')
-  const oldUpper = /<\d+\.\d+\.0-0/g
-  const count = (text.match(oldUpper) ?? []).length
-  writeFileSync(pkgPath, text.replace(oldUpper, `<${latest.n[0]}.${latest.n[1] + 1}.0-0`))
+  const oldUpper = `<${upper[1]}.${upper[2]}.0-0`
+  const count = text.split(oldUpper).length - 1
+  writeFileSync(pkgPath, text.replaceAll(oldUpper, `<${latest.n[0]}.${latest.n[1] + 1}.0-0`))
   console.log(`已改写 package.json 中 ${count} 处上界。`)
+
+  // tests/version.spec.ts 把上界钉死成字面量（精确范围 + 天花板断言），
+  // 只改 package.json 会让验证步必挂、compat PR 永远开不出来（2026-12-24
+  // 0.4.0-alpha.1 实测）。同步把测试里的旧天花板版本整体前移一个 minor；
+  // 是否真兼容仍由 workflow 的 inject 核对 + typecheck + 本测试把关，
+  // 合并与否留给 PR 评审。
+  const specPath = join(root, 'tests/version.spec.ts')
+  if (existsSync(specPath)) {
+    const oldCeil = `${upper[1]}.${upper[2]}.0`
+    const newCeil = `${latest.n[0]}.${latest.n[1] + 1}.0`
+    const spec = readFileSync(specPath, 'utf8')
+    const synced = spec
+      .replaceAll(oldCeil, newCeil)
+      .replaceAll(
+        `unverified ${upper[1]}.${upper[2]} line`,
+        `unverified ${latest.n[0]}.${latest.n[1] + 1} line`,
+      )
+    if (synced !== spec) {
+      writeFileSync(specPath, synced)
+      console.log(`已同步 tests/version.spec.ts 天花板 ${oldCeil} → ${newCeil}。`)
+    }
+  }
 }
