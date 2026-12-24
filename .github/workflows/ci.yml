@@ -18,7 +18,10 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # macos 而非 ubuntu：vitest 在 Linux 上无输出挂死（本地 VM 与
+    # ubuntu runner 均复现，20 分钟超时零结果），macOS 全量 75 秒跑完。
+    # Linux 挂死根因未查清前先用 macos 保 CI 可用。
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
