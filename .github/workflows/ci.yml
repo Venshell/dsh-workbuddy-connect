@@ -1,0 +1,33 @@
+name: CI
+
+# PR 与 main 推送时跑完整 check（typecheck + test + build）。
+# 此前只有手动 diagnostics，外部 PR 没有任何自动检查（2026-12-24 PR #5）。
+# fork PR 以只读 token 运行，不接触任何 secret。
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
