@@ -31,10 +31,16 @@ export const WORKBUDDY_STREAM_IDLE_TIMEOUT_MS = 300_000
  * them required in 0.1.1-rc.2. They bound requests to models whose catalog
  * entry declares `supportsImages`; text-only models never receive images.
  */
+const MAX_IMAGE_BYTES = 1_048_576
 const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 20_971_520,
   requestImagePixelBudget: 4_194_304,
-  requestImageMaxBytes: 1_048_576,
+  requestImageMaxBytes: MAX_IMAGE_BYTES,
+  // Match DSH pi-ai defaults when building the profile directly.
+  maxRequestImages: 50,
+  imageOffloadCountQuantum: 10,
+  requestImageBudgetCount: 20,
+  maxImageBytes: MAX_IMAGE_BYTES,
 } as const
 
 /**
